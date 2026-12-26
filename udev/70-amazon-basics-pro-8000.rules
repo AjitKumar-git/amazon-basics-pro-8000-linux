@@ -1,0 +1,7 @@
+# Amazon Basics Pro 8000 DPI Mouse (ABKY-M610)
+# 1d57:fa60 = 2.4 GHz wireless receiver | 1d57:fa61 = USB-C wired mode | 1d57:fa55/fa65 = alt PIDs
+# Grants access only to the active logged-in desktop session user via logind uaccess + input group.
+KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa60", GROUP="input", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa61", GROUP="input", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa65", GROUP="input", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa55", GROUP="input", MODE="0660", TAG+="uaccess"

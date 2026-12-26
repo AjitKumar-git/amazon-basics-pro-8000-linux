@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Amazon Basics Pro 8000 Companion
+Comment=Configure DPI, polling rate, RGB lighting, buttons, and battery for Amazon Basics Pro 8000 Mouse (ABKY-M610)
+Exec=__REPO_DIR__/abpro8000-gui
+Icon=input-mouse
+Terminal=false
+Type=Application
+Categories=Settings;HardwareSettings;Utility;
+Keywords=mouse;dpi;polling;rgb;amazon;basics;abky-m610;
