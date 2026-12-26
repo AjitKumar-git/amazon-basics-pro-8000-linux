@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1b222c"/>
+      <stop offset="100%" stop-color="#0f141b"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3c4450"/>
+      <stop offset="50%" stop-color="#252b34"/>
+      <stop offset="100%" stop-color="#161a20"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+  <!-- Ergonomic mouse shell -->
+  <path d="M128 34 C162 34 180 64 182 108 C184 158 176 212 140 222 C112 228 84 220 74 196 C62 180 60 150 64 124 C68 96 76 76 82 62 C90 42 106 34 128 34 Z"
+        fill="url(#body)" stroke="#5b6675" stroke-width="3.5"/>
+  <!-- Button divider -->
+  <line x1="128" y1="35" x2="128" y2="132" stroke="#101419" stroke-width="3"/>
+  <!-- Top scroll wheel -->
+  <rect x="118" y="54" width="20" height="46" rx="8" fill="#101419" stroke="#6c7888" stroke-width="2"/>
+  <line x1="121" y1="66" x2="135" y2="66" stroke="#8a96a6" stroke-width="2"/>
+  <line x1="121" y1="76" x2="135" y2="76" stroke="#8a96a6" stroke-width="2"/>
+  <line x1="121" y1="86" x2="135" y2="86" stroke="#8a96a6" stroke-width="2"/>
+  <!-- DPI button -->
+  <rect x="122" y="110" width="12" height="18" rx="4" fill="#3a424f" stroke="#7d8999" stroke-width="1.5"/>
+  <!-- Side thumb wheel between forward/backward -->
+  <rect x="68" y="106" width="8" height="16" rx="2.5" fill="#46505f"/>
+  <rect x="67" y="127" width="12" height="28" rx="4" fill="#12161c" stroke="#22c58b" stroke-width="2"/>
+  <rect x="70" y="160" width="8" height="16" rx="2.5" fill="#46505f"/>
+  <!-- RGB rear accent arc -->
+  <path d="M98 206 C116 216 142 216 160 205" fill="none" stroke="#22c58b" stroke-width="5" stroke-linecap="round"/>
+</svg>
