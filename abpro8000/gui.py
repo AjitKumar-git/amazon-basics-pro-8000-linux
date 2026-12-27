@@ -50,13 +50,221 @@ def _rgba_to_rgb(rgba: Gdk.RGBA) -> tuple[int, int, int]:
     )
 
 
-def _rgb_to_rgba(rgb: tuple[int, int, int]) -> Gdk.RGBA:
-    rgba = Gdk.RGBA()
-    rgba.red = rgb[0] / 255.0
-    rgba.green = rgb[1] / 255.0
-    rgba.blue = rgb[2] / 255.0
-    rgba.alpha = 1.0
-    return rgba
+def _rgb_to_hex(rgb: tuple[int, int, int]) -> str:
+    return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
+
+
+def _parse_hex_color(text: str) -> tuple[int, int, int] | None:
+    s = text.strip().lstrip("#")
+    if len(s) != 6:
+        return None
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return None
+
+
+_PRESET_COLORS: list[tuple[str, tuple[int, int, int]]] = [
+    ("Red", (255, 0, 0)),
+    ("Orange", (255, 102, 0)),
+    ("Yellow", (255, 220, 0)),
+    ("Lime", (140, 255, 0)),
+    ("Green", (0, 220, 60)),
+    ("Emerald", (0, 200, 140)),
+    ("Cyan", (0, 220, 255)),
+    ("Sky", (40, 140, 255)),
+    ("Blue", (0, 60, 255)),
+    ("Purple", (140, 40, 255)),
+    ("Magenta", (255, 0, 200)),
+    ("White", (255, 255, 255)),
+]
+
+
+class ColorPickerButton(Gtk.Button):
+    """Wayland-safe in-app RGB color picker button with live sliders, hex input & presets.
+
+    Replaces Gtk.ColorButton, whose Wayland eyedropper/portal frequently returns #ffffff
+    on KDE Plasma and hides the RGB editor behind an extra click.
+    """
+
+    def __init__(
+        self,
+        rgb: tuple[int, int, int] = (0, 255, 0),
+        show_hex: bool = False,
+        on_change=None,
+    ) -> None:
+        super().__init__()
+        self._rgb = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+        self._on_change = on_change
+        self._show_hex = show_hex
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._swatch = Gtk.DrawingArea()
+        self._swatch.set_size_request(28 if show_hex else 34, 18)
+        self._swatch.connect("draw", self._draw_swatch)
+        box.pack_start(self._swatch, False, False, 0)
+
+        self._hex_label = Gtk.Label(label=_rgb_to_hex(self._rgb))
+        self._hex_label.set_width_chars(7)
+        if show_hex:
+            box.pack_start(self._hex_label, False, False, 0)
+
+        self.add(box)
+        self.set_tooltip_text(f"Color: {_rgb_to_hex(self._rgb)} (click to change)")
+        self.connect("clicked", self._open_dialog)
+
+    def get_rgb(self) -> tuple[int, int, int]:
+        return self._rgb
+
+    def set_rgb(self, rgb: tuple[int, int, int]) -> None:
+        self._rgb = (
+            max(0, min(255, int(rgb[0]))),
+            max(0, min(255, int(rgb[1]))),
+            max(0, min(255, int(rgb[2]))),
+        )
+        hx = _rgb_to_hex(self._rgb)
+        self._hex_label.set_text(hx)
+        self.set_tooltip_text(f"Color: {hx} (click to change)")
+        self._swatch.queue_draw()
+
+    def _draw_swatch(self, widget: Gtk.DrawingArea, cr) -> bool:
+        alloc = widget.get_allocation()
+        r, g, b = self._rgb[0] / 255.0, self._rgb[1] / 255.0, self._rgb[2] / 255.0
+        cr.rectangle(0.5, 0.5, max(1, alloc.width - 1), max(1, alloc.height - 1))
+        cr.set_source_rgb(r, g, b)
+        cr.fill_preserve()
+        cr.set_source_rgba(0.5, 0.5, 0.5, 0.8)
+        cr.set_line_width(1.0)
+        cr.stroke()
+        return False
+
+    def _open_dialog(self, _btn) -> None:
+        parent = self.get_toplevel()
+        dlg = Gtk.Dialog(
+            title="Pick Color",
+            transient_for=parent if isinstance(parent, Gtk.Window) else None,
+            modal=True,
+        )
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Select", Gtk.ResponseType.OK)
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        dlg.set_border_width(10)
+
+        area = dlg.get_content_area()
+        area.set_spacing(10)
+
+        cur = list(self._rgb)
+        updating = [False]
+
+        # Live preview + hex entry
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        preview = Gtk.DrawingArea()
+        preview.set_size_request(80, 36)
+
+        def draw_preview(w, cr):
+            a = w.get_allocation()
+            cr.rectangle(0.5, 0.5, max(1, a.width - 1), max(1, a.height - 1))
+            cr.set_source_rgb(cur[0] / 255.0, cur[1] / 255.0, cur[2] / 255.0)
+            cr.fill_preserve()
+            cr.set_source_rgba(0.5, 0.5, 0.5, 0.85)
+            cr.set_line_width(1.2)
+            cr.stroke()
+            return False
+
+        preview.connect("draw", draw_preview)
+        top.pack_start(preview, False, False, 0)
+
+        hex_entry = Gtk.Entry()
+        hex_entry.set_width_chars(9)
+        hex_entry.set_max_length(7)
+        hex_entry.set_text(_rgb_to_hex(tuple(cur)))
+        hex_entry.set_activates_default(True)
+        top.pack_start(Gtk.Label(label="Hex:"), False, False, 0)
+        top.pack_start(hex_entry, True, True, 0)
+        area.pack_start(top, False, False, 0)
+
+        # RGB sliders
+        grid = Gtk.Grid(column_spacing=8, row_spacing=6)
+        scales = []
+        for idx, ch in enumerate(("Red", "Green", "Blue")):
+            lbl = Gtk.Label(label=ch, xalign=0)
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 255, 1)
+            sc.set_digits(0)
+            sc.set_hexpand(True)
+            sc.set_value(cur[idx])
+            sc.set_size_request(220, -1)
+            grid.attach(lbl, 0, idx, 1, 1)
+            grid.attach(sc, 1, idx, 1, 1)
+            scales.append(sc)
+        area.pack_start(grid, False, False, 0)
+
+        def sync_ui(from_hex: bool = False):
+            if updating[0]:
+                return
+            updating[0] = True
+            try:
+                if not from_hex:
+                    hex_entry.set_text(_rgb_to_hex(tuple(cur)))
+                for i, sc in enumerate(scales):
+                    sc.set_value(cur[i])
+                preview.queue_draw()
+            finally:
+                updating[0] = False
+
+        for idx, sc in enumerate(scales):
+            def on_slide(s, i=idx):
+                if updating[0]:
+                    return
+                cur[i] = int(round(s.get_value()))
+                sync_ui(from_hex=False)
+            sc.connect("value-changed", on_slide)
+
+        def on_hex_changed(entry):
+            if updating[0]:
+                return
+            parsed = _parse_hex_color(entry.get_text())
+            if parsed is not None:
+                cur[0], cur[1], cur[2] = parsed
+                sync_ui(from_hex=True)
+
+        hex_entry.connect("changed", on_hex_changed)
+
+        # Quick preset swatches (2 rows x 6)
+        pgrid = Gtk.Grid(column_spacing=6, row_spacing=6)
+        for i, (name, rgb) in enumerate(_PRESET_COLORS):
+            pb = Gtk.Button()
+            pb.set_tooltip_text(f"{name} ({_rgb_to_hex(rgb)})")
+            sw = Gtk.DrawingArea()
+            sw.set_size_request(28, 20)
+
+            def _draw_p(w, cr, col=rgb):
+                a = w.get_allocation()
+                cr.rectangle(0.5, 0.5, max(1, a.width - 1), max(1, a.height - 1))
+                cr.set_source_rgb(col[0] / 255.0, col[1] / 255.0, col[2] / 255.0)
+                cr.fill_preserve()
+                cr.set_source_rgba(0.45, 0.45, 0.45, 0.8)
+                cr.set_line_width(1.0)
+                cr.stroke()
+                return False
+
+            sw.connect("draw", _draw_p)
+            pb.add(sw)
+
+            def _pick(_b, col=rgb):
+                cur[0], cur[1], cur[2] = col
+                sync_ui(from_hex=False)
+
+            pb.connect("clicked", _pick)
+            pgrid.attach(pb, i % 6, i // 6, 1, 1)
+        area.pack_start(pgrid, False, False, 0)
+
+        dlg.show_all()
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.OK:
+            self.set_rgb(tuple(cur))
+            if self._on_change:
+                self._on_change(self._rgb)
 
 
 class CompanionWindow(Gtk.ApplicationWindow):
@@ -288,8 +496,7 @@ class CompanionWindow(Gtk.ApplicationWindow):
             x2_chk.set_tooltip_text("Hardware 2× axis multiplier bit")
             est_lbl = Gtk.Label(label="—", xalign=0.5)
             est_lbl.set_width_chars(8)
-            color = Gtk.ColorButton()
-            color.set_rgba(_rgb_to_rgba(self._dpi.stage_color(s)))
+            color = ColorPickerButton(self._dpi.stage_color(s), show_hex=False)
             radio = Gtk.RadioButton.new_with_label_from_widget(group_anchor, "")
             if group_anchor is None:
                 group_anchor = radio
@@ -377,11 +584,15 @@ class CompanionWindow(Gtk.ApplicationWindow):
         for name in sorted(LIGHT_MODES.keys()):
             self.cmb_mode.append(name, name)
 
-        self.btn_light_color = Gtk.ColorButton()
-        self.btn_light_color.connect(
-            "color-set",
-            lambda btn: self.mouse_map.set_accent_rgb(_rgba_to_rgb(btn.get_rgba())),
+        self.btn_light_color = ColorPickerButton(
+            self._light.rgb,
+            show_hex=True,
+            on_change=lambda rgb: self.mouse_map.set_accent_rgb(rgb),
         )
+        self.lbl_mode_hint = Gtk.Label(xalign=0)
+        self.lbl_mode_hint.set_line_wrap(True)
+        self.lbl_mode_hint.get_style_context().add_class("dim-label")
+        self.cmb_mode.connect("changed", self._update_mode_hint)
         self.scale_bright = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 8, 1)
         self.scale_bright.set_hexpand(True)
         self.scale_speed = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 5, 1)
@@ -406,7 +617,22 @@ class CompanionWindow(Gtk.ApplicationWindow):
             lbl.set_markup(f"<b>{label}</b>")
             grid.attach(lbl, 0, i, 1, 1)
             grid.attach(widget, 1, i, 1, 1)
+        grid.attach(self.lbl_mode_hint, 0, len(rows), 2, 1)
         return grid
+
+    def _update_mode_hint(self, *_args) -> None:
+        mid = self.cmb_mode.get_active_id()
+        if mid in ("steady-dpi", "breathing-dpi"):
+            self.lbl_mode_hint.set_text(
+                f"Note: In '{mid}' mode the mouse uses the active DPI stage's color — "
+                f"switch to 'steady' or 'breathing' to use the global LED Color above."
+            )
+        elif mid == "rainbow":
+            self.lbl_mode_hint.set_text(
+                "Note: 'rainbow' cycles colors automatically; switch to 'steady' to use the LED Color above."
+            )
+        else:
+            self.lbl_mode_hint.set_text("")
 
     def _build_buttons_tab(self) -> Gtk.Widget:
         paned = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -642,7 +868,7 @@ class CompanionWindow(Gtk.ApplicationWindow):
                 self.dpi_x2_checks[i].set_active(x2)
                 self.dpi_x2_checks[i].set_sensitive(self._dpi_writable)
                 self._update_est_label(i)
-                self.dpi_colors[i].set_rgba(_rgb_to_rgba(self._dpi.stage_color(s)))
+                self.dpi_colors[i].set_rgb(self._dpi.stage_color(s))
                 self.dpi_colors[i].set_sensitive(self._dpi_writable)
                 self.dpi_active_radios[i].set_active(s == self._dpi.current_stage)
                 self.dpi_active_radios[i].set_sensitive(self._dpi_writable)
@@ -656,7 +882,8 @@ class CompanionWindow(Gtk.ApplicationWindow):
         self.chk_motion_sync.set_active(self._dpi.motion_sync)
 
         self.cmb_mode.set_active_id(self._light.mode_name)
-        self.btn_light_color.set_rgba(_rgb_to_rgba(self._light.rgb))
+        self._update_mode_hint()
+        self.btn_light_color.set_rgb(self._light.rgb)
         self.scale_bright.set_value(self._light.brightness)
         self.scale_speed.set_value(self._light.led_speed)
         self.spin_sleep.set_value(self._light.sleep)
@@ -685,7 +912,7 @@ class CompanionWindow(Gtk.ApplicationWindow):
                 x2 = self.dpi_x2_checks[i].get_active()
                 if en:
                     self._dpi.set_stage_raw(s, xv, yv, x_2x=x2, y_2x=x2)
-                self._dpi.set_stage_color(s, _rgba_to_rgb(self.dpi_colors[i].get_rgba()))
+                self._dpi.set_stage_color(s, self.dpi_colors[i].get_rgb())
                 if self.dpi_active_radios[i].get_active():
                     self._dpi.current_stage = s
             if self._dpi.active_stages == 0:
@@ -703,7 +930,7 @@ class CompanionWindow(Gtk.ApplicationWindow):
         mode_id = self.cmb_mode.get_active_id()
         if mode_id:
             self._light.mode = LIGHT_MODES[mode_id]
-        self._light.rgb = _rgba_to_rgb(self.btn_light_color.get_rgba())
+        self._light.rgb = self.btn_light_color.get_rgb()
         self._light.brightness = int(round(self.scale_bright.get_value()))
         self._light.led_speed = int(round(self.scale_speed.get_value()))
         self._light.sleep = round(self.spin_sleep.get_value() * 2) / 2.0
